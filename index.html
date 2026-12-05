@@ -69,6 +69,7 @@ nav button:disabled{opacity:.45;cursor:default}
 .seg{flex-wrap:nowrap}.seg .chip{flex:1;text-align:center;padding:12px 6px;border-radius:12px}
 .sbar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);padding:10px 18px calc(10px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center}.sbar .in{display:flex;gap:10px}.sbar .pri{margin:0;flex:2;width:auto}.sbar .ghost{margin:0;flex:1;width:auto;background:var(--bg)}
 .step{display:flex;align-items:center;gap:14px}.step b{min-width:84px;text-align:center;font-size:20px}.step button{width:44px;height:44px;border-radius:12px;background:var(--bg);color:var(--ink);font-size:22px;padding:0;border:1px solid var(--line)}
+.fab{position:fixed;right:18px;bottom:calc(76px + env(safe-area-inset-bottom,0px));width:56px;height:56px;border-radius:50%;background:var(--acc);color:var(--acc-ink);font-size:30px;line-height:1;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.28);z-index:6}
 .prog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:10px 0 16px}.prog i{display:block;height:100%;background:var(--acc);transition:width .3s}
 .banner{background:var(--card);border:1.5px solid var(--acc);border-radius:14px;padding:12px 14px;margin-bottom:14px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:15px}
 .note{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:14px;font-size:14px;color:var(--mute);border:1px solid var(--line)}
@@ -101,8 +102,8 @@ function toast(m){toastMsg=m;render();setTimeout(function(){toastMsg="";render()
 
 function render(){
   var h="";
-  if(!S.onboarded)h=welcome();else if(rp)h=rview();else if(gedit!==null)h=gform();else if(editing!==null)h=form();else h=view==="goals"?goals():view==="today"?today():view==="week"?weekV():view==="settings"?settingsV():courses();
-  if(S.onboarded&&editing===null&&gedit===null&&!rp)h+=navbar();
+  if(!S.onboarded)h=welcome();else if(tfm)h=tform();else if(rp)h=rview();else if(gedit!==null)h=gform();else if(editing!==null)h=form();else h=view==="goals"?goals():view==="today"?today():view==="week"?weekV():view==="settings"?settingsV():courses();
+  if(S.onboarded&&editing===null&&gedit===null&&!rp&&!tfm)h+=navbar()+((view==="today"||view==="week")?'<button class="fab" aria-label="Görev ekle" onclick="newTask()">+</button>':'');
   if(pend)h+='<div class="modal" role="alertdialog" aria-modal="true"><div class="box"><h2>'+esc(pend.m)+'</h2><div class="row"><button class="no" onclick="pend=null;render()">Vazgeç</button><button class="del" onclick="var f=pend.f;pend=null;f()">'+(pend.l||'Sil')+'</button></div></div></div>';
   if(toastMsg)h+='<div class="toast" role="status">'+esc(toastMsg)+'</div>';
   app.innerHTML=h;applyTheme();if(gedit!==null)updG();
@@ -122,7 +123,7 @@ function welcome(){
    '<label>Hangi günler müsaitsin?</label><div class="chips">'+DAYS.map(function(d,i){return'<button class="chip" aria-pressed="'+(st.days.indexOf(i)>-1)+'" onclick="tgDay('+i+')">'+SHORT[i]+'</button>'}).join("")+'</div>'+
    '<button class="pri" '+(st.days.length&&st.hours>0?"":"disabled")+' onclick="step=2;render()">Devam</button><button class="ghost" onclick="step=0;render()">Geri</button>';
   return dots+'<h1>İlk dersini ekleyelim.</h1><p class="sub">Ders adı, ders saatlerin ve zorluk hissin yeterli. Diğer dersleri sonra eklersin.</p>'+
-   '<button class="pri" onclick="finish()">Dersi ekle</button><button class="ghost" onclick="step=1;render()">Geri</button>';
+   '<button class="pri" onclick="finish()">Dersi ekle</button><button class="ghost" onclick="step=1;render()">Geri</button><button class="small" style="width:100%;margin-top:14px" onclick="loadSample()">Önce örnek veriyle dene</button>';
 }
 function termDates(k){return k==='fall'?['2026-10-05','2027-01-29']:['2027-02-22','2027-07-02']}
 function autoTerm(){var k=iso(new Date())<='2027-02-21'?'fall':'spring',d=termDates(k);S.settings.start=d[0];S.settings.end=d[1];S.settings.term=k;S.settings.termSet=true;save()}
@@ -258,7 +259,7 @@ function place(items,days,out,used,cap,warn){return place2(items,days,out,used,c
 }
 function plan(){
   var td=iso(new Date()),done={},out=[],used={},warn={over:false,skip:0},cap=Math.max(30,(+S.settings.hours||2)*60);
-  S.tasks.forEach(function(t){if(t.done)done[t.id]=1});
+  S.tasks.forEach(function(t){if(t.done)done[t.id]=1});S.tasks.forEach(function(t){if(t.manual&&t.date>=td)used[t.date]=(used[t.date]||0)+t.min});
   S.goals.slice().sort(function(a,b){return (a.date||'9999')<(b.date||'9999')?-1:1}).forEach(function(g){
     var items=[],days,i,k;
     if(g.kind==='personal'){
@@ -285,7 +286,7 @@ function plan(){
     place(items,days,out,used,cap,warn);
   });
   out.forEach(function(t){t.done=!!done[t.id]});
-  S.tasks=S.tasks.filter(function(t){return t.date<td}).concat(out);
+  S.tasks=S.tasks.filter(function(t){return t.date<td||t.manual}).concat(out);
   S.planWarn=warn;S.planV=2;save();
 }
 function makePlan(){plan();toast('Plan hazır')}
@@ -303,12 +304,13 @@ function today2(){
   var w=S.planWarn;if(w&&(w.over||w.skip))h+='<div class="note" style="border-color:var(--danger)">'+(w.over?'Bazı günler yoğun: kalan günler konulara zor yetiyor. Günlük çalışma süresini artırmayı düşün. ':'')+(w.skip?'Süresi geçmiş ya da çok yakın '+w.skip+' hedefe plan çıkarılamadı.':'')+'</div>';
   if(!T.length)return h+'<div class="empty"><div class="big">🗓️</div><h2>Plan henüz oluşmadı</h2><p>Hedeflerini günlere bölelim.</p><button class="pri" onclick="makePlan()">Planı oluştur</button></div>';
   var nd=mine.filter(function(t){return t.done}).length,tm=mine.reduce(function(a,t){return a+t.min},0),rest=mine.filter(function(t){return !t.done}).reduce(function(a,t){return a+t.min},0);
-  h+='<div class="tcard"><div class="ring" role="progressbar" aria-valuemin="0" aria-valuemax="'+mine.length+'" aria-valuenow="'+nd+'" style="--p:'+(mine.length?Math.round(nd/mine.length*360):0)+'deg"><span>'+nd+'/'+mine.length+'</span></div><div><div style="font-weight:700;font-size:18px">'+(!mine.length?'Bugün görev yok':nd===mine.length?'Bugünü tamamladın! 🎉':(mine.length-nd)+' görev kaldı')+'</div><div style="color:var(--mute);font-size:14px">'+(mine.length?'Toplam '+dur(tm)+(nd<mine.length?' · kalan '+dur(rest):''):'Dinlen ya da yarını öne çek.')+'</div></div></div>';
+  if(S.sample)h+='<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between;color:var(--ink)"><span>Şu an <b>örnek veri</b> görüyorsun.</span><button class="small" onclick="clearSample()">Temizle</button></div>';
+  h+='<div class="tcard"><div class="ring" role="progressbar" aria-valuemin="0" aria-valuemax="'+mine.length+'" aria-valuenow="'+nd+'" style="--p:'+(mine.length?Math.round(nd/mine.length*360):0)+'deg"><span>'+nd+'/'+mine.length+'</span></div><div><div style="font-weight:700;font-size:18px">'+(!mine.length?'Bugün görev yok':nd===mine.length?'Bugünü tamamladın! 🎉':(mine.length-nd)+' görev kaldı')+'</div><div style="color:var(--mute);font-size:14px">'+(mine.length?'Toplam '+dur(tm)+(nd<mine.length?' · kalan '+dur(rest):''):'Dinlen ya da yarını öne çek.')+'</div>'+streakTxt()+'</div></div>';
   var ex=S.goals.filter(function(g){return g.kind==='exam'&&left(g.date)>=0}).sort(function(a,b){return a.date<b.date?-1:1})[0];
   if(ex){var xc=cour(ex.courseId),xn=left(ex.date);h+='<div class="xcard"><div class="xn">'+xn+'<small>'+(xn===0?'BUGÜN':'GÜN')+'</small></div><div><div style="font-size:13px;color:var(--mute)">Sıradaki sınav</div><div style="font-weight:600">'+esc((xc?xc.name+' ':'')+ex.sub)+'</div><div style="font-size:13px;color:var(--mute)">'+fmt(ex.date)+'</div></div></div>'}
   function card(t){
     var c=cour(t.courseId),o=opn===t.id,tag=t.id.indexOf('r')>0&&/r$/.test(t.id)?'Genel tekrar':/v\d+$/.test(t.id)?'Tekrar':'';
-    return'<div class="tk" style="border-left-color:'+(c?c.color:'var(--acc)')+';opacity:'+(t.done?.6:1)+'"><button class="ck" aria-label="Tamamla" aria-pressed="'+t.done+'" onclick="tg(\''+t.id+'\')">✓</button><div class="tkb" tabindex="0" onclick="opn=opn===\''+t.id+'\'?null:\''+t.id+'\';render()"><div class="tkt" style="'+(t.done?'text-decoration:line-through':'')+'">'+esc(t.title)+'</div><div class="tkm">'+esc((c?c.name+' · ':'')+dur(t.min))+(tag?' <span class="tag" style="margin:0 0 0 4px">'+tag+'</span>':'')+'</div>'+(o?'<div class="why"><b>Neden bugün?</b> '+esc(t.why)+'</div><button class="small" style="margin-top:10px" onclick="event.stopPropagation();later(\''+t.id+'\')">Yarına ertele</button>':'')+'</div></div>';
+    return'<div class="tk" style="border-left-color:'+(c?c.color:'var(--acc)')+';opacity:'+(t.done?.6:1)+'"><button class="ck" aria-label="Tamamla" aria-pressed="'+t.done+'" onclick="tg(\''+t.id+'\')">✓</button><div class="tkb" tabindex="0" onclick="opn=opn===\''+t.id+'\'?null:\''+t.id+'\';render()"><div class="tkt" style="'+(t.done?'text-decoration:line-through':'')+'">'+esc(t.title)+'</div><div class="tkm">'+esc((c?c.name+' · ':'')+dur(t.min))+(tag?' <span class="tag" style="margin:0 0 0 4px">'+tag+'</span>':'')+'</div>'+(o?'<div class="why"><b>Neden bugün?</b> '+esc(t.why)+'</div>'+(t.manual?'<button class="small" style="margin:10px 8px 0 0;color:var(--danger)" onclick="event.stopPropagation();delTask(\''+t.id+'\')">Sil</button>':'')+'<button class="small" style="margin-top:10px" onclick="event.stopPropagation();later(\''+t.id+'\')">Yarına ertele</button>':'')+'</div></div>';
   }
   var todo=mine.filter(function(t){return !t.done}),done=mine.filter(function(t){return t.done});
   if(todo.length)h+='<div class="sec">Yapılacaklar <span>'+todo.length+'</span></div>'+todo.map(card).join('');
@@ -513,6 +515,58 @@ function termViewOld(){
   return h;
 }
 
+/* ---------- Örnek veri, elle görev, seri ---------- */
+var tfm=null;
+function G(o){return Object.assign({sub:'',title:'',date:'',time:'10:00',target:'',hours:2,steps:'',period:'Haftalık',times:3,topics:[]},o)}
+function TP(a){return a.map(function(x){return{n:x[0],d:x[1],s:x[2]}})}
+function loadSample(){
+  var td=iso(new Date());
+  var C=[['xc1','Veri Yapıları',0,[[0,'09:00','11:00'],[2,'13:00','15:00']],'Zor'],['xc2','Olasılık ve İstatistik',1,[[1,'10:00','12:00']],'Orta'],['xc3','İşletim Sistemleri',2,[[3,'09:00','11:00']],'Orta']];
+  S.courses=S.courses.filter(function(c){return c.id.charAt(0)!=='x'}).concat(C.map(function(c){return{id:c[0],name:c[1],color:COLORS[c[2]],diff:c[4],slots:c[3].map(function(s){return{d:s[0],s:s[1],e:s[2]}})}}));
+  S.goals=S.goals.filter(function(g){return g.id.charAt(0)!=='x'}).concat([
+    G({id:'xg1',kind:'exam',courseId:'xc1',sub:'Vize',date:addD(td,12),target:'En az 70',topics:TP([['Bağlı listeler','Orta','Biraz biliyorum'],['Yığın ve kuyruk','Kolay','Tekrar lazım'],['Ağaçlar','Zor','Hiç bilmiyorum'],['Graflar','Zor','Hiç bilmiyorum']])}),
+    G({id:'xg2',kind:'exam',courseId:'xc2',sub:'Vize',date:addD(td,19),topics:TP([['Temel olasılık','Kolay','Biraz biliyorum'],['Koşullu olasılık','Orta','Hiç bilmiyorum'],['Rastgele değişkenler','Zor','Hiç bilmiyorum']])}),
+    G({id:'xg3',kind:'task',courseId:'xc3',title:'Süreç yönetimi ödevi',date:addD(td,9),hours:3,steps:'Araştırma\nKod yazımı\nRapor'}),
+    G({id:'xg4',kind:'personal',title:'İngilizce kelime çalış',times:3})
+  ]);
+  if(!S.settings.start)autoTerm();
+  S.onboarded=true;S.sample=true;view='today';step=0;editing=null;gedit=null;
+  plan();save();toast('Örnek veri yüklendi');
+}
+function clearSample(){ask('Örnek veriler silinsin mi? Kendi eklediğin veriler kalır.',function(){
+  function isX(s){return !!s&&s.charAt(0)==='x'}
+  S.courses=S.courses.filter(function(c){return !isX(c.id)});S.goals=S.goals.filter(function(g){return !isX(g.id)});
+  S.tasks=S.tasks.filter(function(t){return !isX(t.goalId)&&!isX(t.courseId)});
+  S.sample=false;if(S.goals.length)plan();save();toast('Örnek veriler silindi');
+})}
+function newTask(){tfm={title:'',date:iso(new Date()),min:30,courseId:''};render()}
+function updT(){var b=document.getElementById('tsv');if(b)b.disabled=!(tfm.title.trim()&&tfm.date)}
+function saveTask(){var f=tfm;if(!f.title.trim()||!f.date)return;S.tasks.push({id:'m'+Date.now(),date:f.date,title:f.title.trim(),courseId:f.courseId,goalId:'',min:f.min,done:false,due:f.date,h:0,why:'Bu görevi sen ekledin.',manual:true});tfm=null;save();toast('Görev eklendi')}
+function delTask(id){ask('Bu görev silinsin mi?',function(){S.tasks=S.tasks.filter(function(t){return t.id!==id});save();toast('Görev silindi')})}
+function tform(){
+  var f=tfm,cs=S.courses.map(function(c){return'<option value="'+c.id+'"'+(f.courseId===c.id?' selected':'')+'>'+esc(c.name)+'</option>'}).join('');
+  return'<button class="small" onclick="tfm=null;render()">‹ Geri</button><h1 style="margin:10px 0 0">Yeni görev</h1><p class="sub">Sınavdan bağımsız, kendi eklediğin görev. Planı güncellesen de silinmez.</p>'+
+  '<label for="tkt">Görev</label><input id="tkt" type="text" maxlength="80" placeholder="Örn. Lab raporunu bitir" value="'+esc(f.title)+'" oninput="tfm.title=this.value;updT()">'+
+  '<label for="tkc">Ders <span style="font-weight:400;color:var(--mute)">(isteğe bağlı)</span></label><select id="tkc" onchange="tfm.courseId=this.value"><option value="">Dersten bağımsız</option>'+cs+'</select>'+
+  '<label for="tkd">Tarih</label><input id="tkd" type="date" value="'+f.date+'" onchange="tfm.date=this.value;updT()">'+
+  '<label>Süre</label><div class="chips">'+[15,30,45,60,90,120].map(function(m){return'<button class="chip" aria-pressed="'+(f.min===m)+'" onclick="tfm.min='+m+';render()">'+dur(m)+'</button>'}).join('')+'</div>'+
+  '<div class="sbar"><div class="in" style="width:100%;max-width:480px"><button class="ghost" onclick="tfm=null;render()">Vazgeç</button><button id="tsv" class="pri" '+(f.title.trim()&&f.date?'':'disabled')+' onclick="saveTask()">Kaydet</button></div></div>';
+}
+function streak(){
+  var td=iso(new Date()),n=0,miss={},rest=S.settings.rest==null?2:S.settings.rest,i,d,t,k;
+  for(i=0;i<90;i++){
+    d=addD(td,-i);t=S.tasks.filter(function(x){return x.date===d});
+    if(!t.length)continue;
+    if(t.every(function(x){return x.done})){n++;continue}
+    if(i===0)continue;
+    k=d.slice(0,7);miss[k]=(miss[k]||0)+1;
+    if(miss[k]>rest)break;
+  }
+  return n;
+}
+function streakTxt(){var n=streak();return n>0?'<div style="font-size:13px;margin-top:4px">🔥 '+n+' günlük seri</div>':''}
+function chR(d){S.settings.rest=Math.max(0,Math.min(5,(S.settings.rest==null?2:S.settings.rest)+d));save();render()}
+
 /* ---------- Ayarlar ---------- */
 var dataTxt='',dataMsg='';
 function wso(d){return S.settings.ws==='sun'?d.getDay():(d.getDay()+6)%7}
@@ -535,13 +589,14 @@ function settingsV2(){
   var h='<h1 style="margin:0">Ayarlar</h1><div class="sub" style="margin:2px 0 0">Tercihlerin bu cihazda saklanır.</div>';
   h+='<div class="sec">Çalışma tercihleri</div><div class="dcard"><label style="margin-top:0">Günlük ortalama çalışma süresi</label><div class="step"><button aria-label="Azalt" onclick="chH(-.5)">−</button><b>'+hv+' saat</b><button aria-label="Artır" onclick="chH(.5)">+</button></div>'+
   '<label>Müsait günler</label><div class="chips">'+DAYS.map(function(d,i){return'<button class="chip" aria-pressed="'+(s.days.indexOf(i)>-1)+'" onclick="tgDay('+i+')">'+SHORT[i]+'</button>'}).join('')+'</div>'+(s.days.length?'':'<div style="color:var(--danger);font-size:13px;margin-top:6px">Hiç gün seçmezsen plan tüm günleri kullanır.</div>')+
+  '<label>Dinlenme günü hakkı (ayda)</label><div class="step"><button aria-label="Azalt" onclick="chR(-1)">−</button><b>'+(s.rest==null?2:s.rest)+' gün</b><button aria-label="Artır" onclick="chR(1)">+</button></div><div style="font-size:13px;color:var(--mute);margin-top:6px">Planı kaçırdığın bu kadar gün serini bozmaz.</div>'+
   '<label>Dönem</label><div class="row"><input id="ss" type="date" aria-label="Başlangıç" value="'+s.start+'" oninput="updD(\'start\',this.value)" onchange="updD(\'start\',this.value)"><input id="se" type="date" aria-label="Bitiş" value="'+s.end+'" oninput="updD(\'end\',this.value)" onchange="updD(\'end\',this.value)"></div><div id="tsum" style="font-size:13px;color:var(--mute);margin-top:8px">'+esc(termSum(s))+'</div>'+
   (S.goals.length?'<div style="font-size:13px;color:var(--mute);margin-top:14px">Değişiklikler mevcut plana “Planı güncelle” ile uygulanır.</div><div class="row" style="margin-top:8px"><button class="small" onclick="makePlan()">Planı güncelle</button><button class="small" onclick="startRp()">Yeniden planla</button></div>':'')+'</div>';
   h+='<div class="sec">Görünüm</div><div class="dcard"><label style="margin-top:0">Tema</label>'+chipRow('theme','system',[['system','Sistem'],['light','Açık'],['dark','Koyu']]).replace('class="chips"','class="chips seg"')+'<label>Hafta başlangıcı</label>'+chipRow('ws','mon',[['mon','Pazartesi'],['sun','Pazar']]).replace('class="chips"','class="chips seg"')+'</div>';
   h+='<div class="sec">Verilerim</div><div class="dcard"><div style="font-size:14px;color:var(--mute)">Verilerin yalnızca bu cihazda, bu tarayıcıda saklanıyor. Cihaz ya da tarayıcı değiştirmeden önce dışa aktar.</div><div class="row" style="margin-top:12px"><button class="small" onclick="exportData()">Dışa aktar</button><button class="small" onclick="importData()">İçe aktar</button></div>'+
   '<label for="dt">Yedek metni</label><textarea id="dt" rows="4" style="font-size:13px" placeholder="İçe aktarmak için yedek metnini buraya yapıştır" oninput="dataTxt=this.value">'+esc(dataTxt)+'</textarea>'+(dataMsg?'<div style="font-size:13px;color:var(--mute);margin-top:8px">'+esc(dataMsg)+'</div>':'')+(dataTxt?'<button class="small" style="margin-top:8px" onclick="copyData()">Kopyala</button>':'')+
   '<button class="small" style="width:100%;margin-top:16px;color:var(--danger);border-color:var(--danger)" onclick="wipe()">Tüm verileri sil</button></div>';
-  h+='<div class="sec">Hakkında</div><div class="dcard"><div style="font-weight:600">Planlayıcı · Sürüm 0.1 (prototip)</div><div style="font-size:14px;color:var(--mute);margin-top:6px">Şu an verilerin cihazından hiçbir yere gönderilmiyor. Yapay zekâ eklendiğinde hedeflerin ve konu listelerin plan oluşturulurken yapay zekâ servisine gönderilecek; bunu burada açıkça yazacağız.</div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px"><input type="checkbox" '+(s.dev?'checked ':'')+'onchange="setS(\'dev\',this.checked)"> Test düğmesini göster (Bugün ekranı)</label></div>';
+  h+='<div class="sec">Hakkında</div><div class="dcard"><div style="font-weight:600">Planlayıcı · Sürüm 0.1 (prototip)</div><div style="font-size:14px;color:var(--mute);margin-top:6px">Şu an verilerin cihazından hiçbir yere gönderilmiyor. Yapay zekâ eklendiğinde hedeflerin ve konu listelerin plan oluşturulurken yapay zekâ servisine gönderilecek; bunu burada açıkça yazacağız.</div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px"><input type="checkbox" '+(s.dev?'checked ':'')+'onchange="setS(\'dev\',this.checked)"> Test düğmesini göster (Bugün ekranı)</label><button class="small" style="width:100%;margin-top:14px" onclick="loadSample()">Örnek veri yükle</button></div>';
   return h;
 }
 function settingsVOld(){
@@ -585,6 +640,7 @@ function rpPreview(){
   S.tasks.forEach(function(t){
     if(t.date>=td||t.done){keep.push(t);return}
     var g=S.goals.filter(function(x){return x.id===t.goalId})[0];
+    if(t.manual){t.date=start;keep.push(t);return}
     if(!g||g.kind==='personal')return;
     var days=avail(start,g.kind==='exam'?addD(g.date,-1):g.date);
     if(!days.length){unp.push(t.title);keep.push(t);return}
