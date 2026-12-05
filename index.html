@@ -70,6 +70,7 @@ nav button:disabled{opacity:.45;cursor:default}
 .sbar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);padding:10px 18px calc(10px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center}.sbar .in{display:flex;gap:10px}.sbar .pri{margin:0;flex:2;width:auto}.sbar .ghost{margin:0;flex:1;width:auto;background:var(--bg)}
 .step{display:flex;align-items:center;gap:14px}.step b{min-width:84px;text-align:center;font-size:20px}.step button{width:44px;height:44px;border-radius:12px;background:var(--bg);color:var(--ink);font-size:22px;padding:0;border:1px solid var(--line)}
 .fab{position:fixed;right:18px;bottom:calc(76px + env(safe-area-inset-bottom,0px));width:56px;height:56px;border-radius:50%;background:var(--acc);color:var(--acc-ink);font-size:30px;line-height:1;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.28);z-index:6}
+a.small{display:block;text-align:center;text-decoration:none;font:inherit;font-size:14px;font-weight:600}
 .prog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:10px 0 16px}.prog i{display:block;height:100%;background:var(--acc);transition:width .3s}
 .banner{background:var(--card);border:1.5px solid var(--acc);border-radius:14px;padding:12px 14px;margin-bottom:14px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:15px}
 .note{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:14px;font-size:14px;color:var(--mute);border:1px solid var(--line)}
@@ -102,7 +103,7 @@ function toast(m){toastMsg=m;render();setTimeout(function(){toastMsg="";render()
 
 function render(){
   var h="";
-  if(!S.onboarded)h=welcome();else if(tfm)h=tform();else if(rp)h=rview();else if(gedit!==null)h=gform();else if(editing!==null)h=form();else h=view==="goals"?goals():view==="today"?today():view==="week"?weekV():view==="settings"?settingsV():courses();
+  if(view==="privacy")h=privV();else if(!S.onboarded)h=welcome();else if(tfm)h=tform();else if(rp)h=rview();else if(gedit!==null)h=gform();else if(editing!==null)h=form();else h=view==="goals"?goals():view==="today"?today():view==="week"?weekV():view==="settings"?settingsV():courses();
   if(S.onboarded&&editing===null&&gedit===null&&!rp&&!tfm)h+=navbar()+((view==="today"||view==="week")?'<button class="fab" aria-label="Görev ekle" onclick="newTask()">+</button>':'');
   if(pend)h+='<div class="modal" role="alertdialog" aria-modal="true"><div class="box"><h2>'+esc(pend.m)+'</h2><div class="row"><button class="no" onclick="pend=null;render()">Vazgeç</button><button class="del" onclick="var f=pend.f;pend=null;f()">'+(pend.l||'Sil')+'</button></div></div></div>';
   if(toastMsg)h+='<div class="toast" role="status">'+esc(toastMsg)+'</div>';
@@ -116,7 +117,7 @@ function welcome(){
   if(step===0)return dots+'<div class="hero"><div class="logo" aria-hidden="true">🗓️</div><h1>Sınav haftası artık sürpriz olmasın.</h1><p class="sub">Derslerini ve sınav tarihlerini gir, her gün ne çalışacağını sana söyleyelim.</p><ul class="feat"><li><span>📚</span>Derslerini ve konularını gir</li><li><span>🎯</span>Gün gün planını gör</li><li><span>🔁</span>Plan kayarsa yeniden kur</li></ul><div class="mini">Kurulum yaklaşık 2 dakika</div></div>'+
    termBlock(st)+
    ''+
-   '<button id="tn" class="pri" '+(termOk(st)?"":"disabled")+' onclick="step=1;render()">Devam</button><button class="ghost" onclick="step=1;render()">Şimdilik atla</button>'+
+   '<button id="tn" class="pri" '+(termOk(st)?"":"disabled")+' onclick="step=1;render()">Devam</button><button class="ghost" onclick="step=1;render()">Şimdilik atla</button><div style="text-align:center;margin-top:10px"><button class="small" style="border:0;background:none;color:var(--mute)" onclick="view=\'privacy\';render()">Gizlilik ve veri</button></div>'+
    '';
   if(step===1)return dots+'<h1>Ne kadar çalışabilirsin?</h1><p class="sub">Gerçekçi ol. Plan buna göre kurulacak, sonradan Ayarlar’dan değiştirebilirsin.</p>'+
    '<label for="hr">Günde ortalama kaç saat?</label><input id="hr" type="number" min="0.5" max="12" step="0.5" value="'+st.hours+'" oninput="S.settings.hours=+this.value;save()">'+
@@ -265,7 +266,7 @@ function plan(){
     if(g.kind==='personal'){
       var sd=S.settings.days.slice().sort(),n=Math.min(+g.times||1,sd.length),pick=[];
       for(k=0;k<n;k++)pick.push(sd[Math.floor(k*sd.length/n)]);
-      for(k=0;k<14;k++){var d=addD(td,k);if(pick.indexOf(wd(d))>-1){out.push({id:g.id+'p'+d,date:d,title:g.title,courseId:'',goalId:g.id,min:30,due:'9999',h:0,why:'Kişisel hedefin: haftada '+g.times+' kez.'});used[d]=(used[d]||0)+30}}
+      for(k=0;k<14;k++){var d=addD(td,k);if(pick.indexOf(wd(d))>-1){var c2=[d,addD(d,1),addD(d,-1),addD(d,2)].filter(function(x){return x>=td&&S.settings.days.indexOf(wd(x))>-1&&!out.some(function(o){return o.goalId===g.id&&o.date===x})}),pd=c2.filter(function(x){return (used[x]||0)+30<=cap})[0];if(!pd){pd=c2[0]||d;warn.over=true}out.push({id:g.id+'p'+d,date:pd,title:g.title,courseId:'',goalId:g.id,min:30,due:'9999',h:0,why:'Kişisel hedefin: haftada '+g.times+' kez.'});used[pd]=(used[pd]||0)+30}}
       return;
     }
     if(g.kind==='exam'){
@@ -567,6 +568,19 @@ function streak(){
 function streakTxt(){var n=streak();return n>0?'<div style="font-size:13px;margin-top:4px">🔥 '+n+' günlük seri</div>':''}
 function chR(d){S.settings.rest=Math.max(0,Math.min(5,(S.settings.rest==null?2:S.settings.rest)+d));save();render()}
 
+/* ---------- Gizlilik ---------- */
+function privV(){
+  function sec(t,p){return'<div class="dcard"><div style="font-weight:700">'+t+'</div><div style="font-size:14px;color:var(--mute);margin-top:6px">'+p+'</div></div>'}
+  return'<button class="small" onclick="view=S.onboarded?\'settings\':\'courses\';render()">‹ Geri</button><h1 style="margin:10px 0 4px">Gizlilik ve veri</h1><div class="sub" style="margin:0 0 14px">Kısa ve sade anlatım. Son güncelleme: 6 Aralık 2026.</div>'+
+  sec('Kimle iletişime geçebilirsin?','Planlayıcı’yı geliştiren kişi. Soru, istek ve veri talepleri için: <b>planlayici1@gmail.com</b>')+
+  sec('Hangi verileri giriyorsun?','Ders adı ve saatleri, sınav, ödev ve kişisel hedefler, konu listeleri, oluşan görevler ve ayarların.')+
+  sec('Veriler nerede duruyor?','Yalnızca bu cihazdaki tarayıcının depolamasında. Şu an hesap yok ve girdiklerin bir sunucuya gönderilmiyor.')+
+  sec('Üçüncü taraflar','Reklam, analiz ya da izleme aracı kullanılmıyor. Uygulama yazı tipleri için Google Fonts’u yüklüyor, bu istek IP adresini Google’a iletebilir. Uygulama GitHub Pages’te barındırılıyor, GitHub ziyaretlerle ilgili standart sunucu kayıtları tutabilir.')+
+  sec('Verilerini silmek','Ayarlar → Tüm verileri sil ile ya da tarayıcı verilerini temizleyerek hepsini silebilirsin. Verilerin sende olduğu için silince geri dönmez.')+
+  sec('Gelecekte ne değişebilir?','Hesap sistemi ya da yapay zekâ gibi veriyi cihazından çıkaracak bir özellik eklenirse bu metin önce güncellenir ve senden açıkça onay istenir.')+
+  '<div style="font-size:13px;color:var(--mute);margin-top:8px">Bu metin bilgilendirme amaçlıdır, hukuki danışmanlık değildir.</div>';
+}
+
 /* ---------- Ayarlar ---------- */
 var dataTxt='',dataMsg='';
 function wso(d){return S.settings.ws==='sun'?d.getDay():(d.getDay()+6)%7}
@@ -596,7 +610,7 @@ function settingsV2(){
   h+='<div class="sec">Verilerim</div><div class="dcard"><div style="font-size:14px;color:var(--mute)">Verilerin yalnızca bu cihazda, bu tarayıcıda saklanıyor. Cihaz ya da tarayıcı değiştirmeden önce dışa aktar.</div><div class="row" style="margin-top:12px"><button class="small" onclick="exportData()">Dışa aktar</button><button class="small" onclick="importData()">İçe aktar</button></div>'+
   '<label for="dt">Yedek metni</label><textarea id="dt" rows="4" style="font-size:13px" placeholder="İçe aktarmak için yedek metnini buraya yapıştır" oninput="dataTxt=this.value">'+esc(dataTxt)+'</textarea>'+(dataMsg?'<div style="font-size:13px;color:var(--mute);margin-top:8px">'+esc(dataMsg)+'</div>':'')+(dataTxt?'<button class="small" style="margin-top:8px" onclick="copyData()">Kopyala</button>':'')+
   '<button class="small" style="width:100%;margin-top:16px;color:var(--danger);border-color:var(--danger)" onclick="wipe()">Tüm verileri sil</button></div>';
-  h+='<div class="sec">Hakkında</div><div class="dcard"><div style="font-weight:600">Planlayıcı · Sürüm 0.1 (prototip)</div><div style="font-size:14px;color:var(--mute);margin-top:6px">Şu an verilerin cihazından hiçbir yere gönderilmiyor. Yapay zekâ eklendiğinde hedeflerin ve konu listelerin plan oluşturulurken yapay zekâ servisine gönderilecek; bunu burada açıkça yazacağız.</div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px"><input type="checkbox" '+(s.dev?'checked ':'')+'onchange="setS(\'dev\',this.checked)"> Test düğmesini göster (Bugün ekranı)</label><button class="small" style="width:100%;margin-top:14px" onclick="loadSample()">Örnek veri yükle</button></div>';
+  h+='<div class="sec">Hakkında</div><div class="dcard"><div style="font-weight:600">Planlayıcı · Sürüm 0.1 (prototip)</div><div style="font-size:14px;color:var(--mute);margin-top:6px">Şu an verilerin cihazından hiçbir yere gönderilmiyor. Yapay zekâ eklendiğinde hedeflerin ve konu listelerin plan oluşturulurken yapay zekâ servisine gönderilecek; bunu burada açıkça yazacağız.</div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px"><input type="checkbox" '+(s.dev?'checked ':'')+'onchange="setS(\'dev\',this.checked)"> Test düğmesini göster (Bugün ekranı)</label><button class="small" style="width:100%;margin-top:14px" onclick="loadSample()">Örnek veri yükle</button><div class="row" style="margin-top:12px"><button class="small" onclick="view=\'privacy\';render()">Gizlilik ve veri</button><a class="small" href="mailto:planlayici1@gmail.com?subject=Planlay%C4%B1c%C4%B1%20geri%20bildirim">Geri bildirim gönder</a></div><div style="font-size:13px;color:var(--mute);margin-top:10px">İletişim: planlayici1@gmail.com</div></div>';
   return h;
 }
 function settingsVOld(){
