@@ -648,7 +648,7 @@ function schedSync(){
   syncTimer=setTimeout(async function(){
     if(conflict)return;
     try{if(await pushCloud())syncMsg='Kaydedildi '+new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'})}
-    catch(e){syncMsg='Buluta kaydedilemedi, internet gelince tekrar denenir.'}
+    catch(e){syncMsg=navigator.onLine===false?'Çevrimdışısın, internet gelince tekrar denenir.':'Buluta kaydedilemedi: '+e.message}
     render();
   },2000);
 }
