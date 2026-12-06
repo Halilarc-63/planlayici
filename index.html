@@ -95,7 +95,7 @@ var SHORT=["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"];
 var KEY="planlayici-v1",mem=null;
 function load(){try{var r=localStorage.getItem(KEY);if(r)return JSON.parse(r)}catch(e){}return mem||{onboarded:false,settings:{start:"",end:"",hours:2,days:[0,1,2,3,4]},courses:[]}}
 var S=load();S.goals=S.goals||[];S.tasks=S.tasks||[];var view=S.onboarded?"today":"courses",gedit=null,gd=null;var pend=null;function ask(m,f,l){pend={m:m,f:f,l:l};render()}
-function save(){mem=S;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(){mem=S;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(typeof AUTH!=='undefined'&&AUTH&&AUTH.access)schedSync()}
 var step=0,editing=null,draft=null,toastMsg="";
 var app=document.getElementById("app");
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
@@ -105,6 +105,7 @@ function render(){
   var h="";
   if(view==="privacy")h=privV();else if(!S.onboarded)h=welcome();else if(tfm)h=tform();else if(rp)h=rview();else if(gedit!==null)h=gform();else if(editing!==null)h=form();else h=view==="goals"?goals():view==="today"?today():view==="week"?weekV():view==="settings"?settingsV():courses();
   if(S.onboarded&&editing===null&&gedit===null&&!rp&&!tfm)h+=navbar()+((view==="today"||view==="week")?'<button class="fab" aria-label="Görev ekle" onclick="newTask()">+</button>':'');
+  if(conflict){var cd=conflict.cloud.data||{},ld=docNow();h+='<div class="modal" role="alertdialog" aria-modal="true"><div class="box"><h2>Hangi veri kalsın?</h2><div style="font-size:14px;color:var(--mute);margin-top:8px">Bu cihazdaki veri: '+(ld.courses||[]).length+' ders, '+(ld.goals||[]).length+' hedef.<br>Hesabındaki veri: '+(cd.courses||[]).length+' ders, '+(cd.goals||[]).length+' hedef ('+new Date(conflict.cloud.updated_at).toLocaleString('tr-TR')+').</div><div class="row" style="margin-top:16px"><button class="no" onclick="resolveConflict(false)">Bu cihazdakini kullan</button><button class="del" style="background:var(--acc);color:var(--acc-ink)" onclick="resolveConflict(true)">Hesaptakini getir</button></div></div></div>'}
   if(pend)h+='<div class="modal" role="alertdialog" aria-modal="true"><div class="box"><h2>'+esc(pend.m)+'</h2><div class="row"><button class="no" onclick="pend=null;render()">Vazgeç</button><button class="del" onclick="var f=pend.f;pend=null;f()">'+(pend.l||'Sil')+'</button></div></div></div>';
   if(toastMsg)h+='<div class="toast" role="status">'+esc(toastMsg)+'</div>';
   app.innerHTML=h;applyTheme();if(gedit!==null)updG();
@@ -568,16 +569,113 @@ function streak(){
 function streakTxt(){var n=streak();return n>0?'<div style="font-size:13px;margin-top:4px">🔥 '+n+' günlük seri</div>':''}
 function chR(d){S.settings.rest=Math.max(0,Math.min(5,(S.settings.rest==null?2:S.settings.rest)+d));save();render()}
 
+/* ---------- Hesap ve bulut ---------- */
+var SB_URL='https://jmmgadhbchtcrknlfvzi.supabase.co',SB_KEY='sb_publishable___lL-XmYrmJNNNjDJP7phw_or61kSCj',AK='planlayici-auth';
+var AUTH=(function(){try{return JSON.parse(localStorage.getItem(AK))||{}}catch(e){return{}}})();
+var syncMsg='',syncTimer=null,conflict=null;
+function saveAuth(){try{localStorage.setItem(AK,JSON.stringify(AUTH))}catch(e){}}
+function b64u(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function rnd(n){var a=new Uint8Array(n);crypto.getRandomValues(a);return b64u(a)}
+async function signInGoogle(){
+  if(location.hostname.indexOf('claude.ai')>-1||location.protocol.indexOf('http')!==0){syncMsg='Giriş yalnızca yayınlanan uygulama adresinde çalışır.';render();return}
+  var v=rnd(48),ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  AUTH.verifier=v;saveAuth();
+  location.href=SB_URL+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(location.origin+location.pathname)+'&code_challenge='+ch+'&code_challenge_method=s256';
+}
+function setSession(j){AUTH.access=j.access_token;AUTH.refresh=j.refresh_token;AUTH.exp=Date.now()+Math.max(60,(j.expires_in||3600)-60)*1000;if(j.user){AUTH.email=j.user.email||AUTH.email;AUTH.uid=j.user.id||AUTH.uid}saveAuth()}
+async function authReturn(){
+  var code=new URLSearchParams(location.search).get('code');
+  history.replaceState(null,'',location.pathname);
+  if(!code||!AUTH.verifier){syncMsg='Giriş tamamlanamadı. Aynı tarayıcıda yeniden dene.';render();return}
+  try{
+    var r=await fetch(SB_URL+'/auth/v1/token?grant_type=pkce',{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({auth_code:code,code_verifier:AUTH.verifier})});
+    var j=await r.json();if(!r.ok)throw new Error(j.msg||j.error_description||j.message||'Giriş başarısız');
+    setSession(j);AUTH.verifier='';saveAuth();view='settings';await pullCloud();
+  }catch(e){syncMsg='Giriş tamamlanamadı: '+e.message;render()}
+}
+async function token(){
+  if(!AUTH.access)return null;
+  if(Date.now()>AUTH.exp){
+    var r=await fetch(SB_URL+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:AUTH.refresh})});
+    if(!r.ok){AUTH={};saveAuth();syncMsg='Oturum sona erdi, yeniden giriş yap.';return null}
+    setSession(await r.json());
+  }
+  return AUTH.access;
+}
+async function sb(path,opt){
+  var t=await token();if(!t)throw new Error('Oturum yok');
+  opt=opt||{};opt.headers=Object.assign({apikey:SB_KEY,Authorization:'Bearer '+t,'Content-Type':'application/json'},opt.headers||{});
+  var r=await fetch(SB_URL+path,opt);
+  if(!r.ok){var x=await r.text();throw new Error(r.status+' '+x.slice(0,120))}
+  return r.status===204?null:r.json();
+}
+function docNow(){return{v:1,settings:S.settings,courses:S.courses,goals:S.goals,tasks:S.tasks,sample:!!S.sample,onboarded:!!S.onboarded,planV:S.planV||0}}
+function hasData(d){return !!(d&&((d.courses&&d.courses.length)||(d.goals&&d.goals.length)))}
+function applyDoc(d){S.settings=d.settings||S.settings;S.courses=d.courses||[];S.goals=d.goals||[];S.tasks=d.tasks||[];S.sample=!!d.sample;S.onboarded=d.onboarded!==false;S.planV=d.planV||0;mem=S;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(S.onboarded)view='today'}
+async function pushCloud(force){
+  var body={data:docNow(),updated_at:new Date().toISOString()},rows;
+  if(AUTH.cloudAt&&!force){
+    rows=await sb('/rest/v1/user_data?user_id=eq.'+AUTH.uid+'&updated_at=eq.'+encodeURIComponent(AUTH.cloudAt),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(body)});
+    if(!rows.length){var c=(await sb('/rest/v1/user_data?select=data,updated_at&limit=1'))[0];if(c){conflict={cloud:c};render();return false}rows=null}
+  }
+  if(!rows)rows=await sb('/rest/v1/user_data?on_conflict=user_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify(Object.assign({user_id:AUTH.uid},body))});
+  AUTH.cloudAt=rows[0].updated_at;AUTH.dirty=false;saveAuth();return true;
+}
+async function pullCloud(){
+  syncMsg='Eşitleniyor...';render();
+  try{
+    var rows=await sb('/rest/v1/user_data?select=data,updated_at&limit=1'),c=rows[0],local=hasData(docNow()),cloud=!!c&&hasData(c.data);
+    if(!c||(!cloud&&local)){await pushCloud(true);syncMsg='Verilerin hesabına kaydedildi.'}
+    else if(!cloud&&!local){AUTH.cloudAt=c.updated_at;AUTH.dirty=false;saveAuth();syncMsg='Güncel.'}
+    else if(!local){applyDoc(c.data);AUTH.cloudAt=c.updated_at;AUTH.dirty=false;saveAuth();syncMsg='Hesabındaki veriler yüklendi.'}
+    else if(AUTH.cloudAt===c.updated_at){if(AUTH.dirty){await pushCloud();syncMsg='Hesabına kaydedildi.'}else syncMsg='Güncel.'}
+    else if(AUTH.cloudAt&&!AUTH.dirty){applyDoc(c.data);AUTH.cloudAt=c.updated_at;saveAuth();syncMsg='Hesabındaki yeni veriler yüklendi.'}
+    else{conflict={cloud:c};syncMsg='Hangi verinin kalacağını seç.'}
+  }catch(e){syncMsg=navigator.onLine===false?'Çevrimdışı görünüyorsun, internet gelince eşitlenir.':'Eşitlenemedi: '+e.message}
+  render();
+}
+async function resolveConflict(useCloud){
+  var c=conflict.cloud;conflict=null;
+  try{
+    if(useCloud){applyDoc(c.data);AUTH.cloudAt=c.updated_at;AUTH.dirty=false;saveAuth();syncMsg='Hesabındaki veriler yüklendi.'}
+    else{await pushCloud(true);syncMsg='Bu cihazdaki veriler hesabına kaydedildi.'}
+  }catch(e){syncMsg='Hata: '+e.message}
+  render();
+}
+function schedSync(){
+  if(!AUTH.access||conflict)return;
+  AUTH.dirty=true;saveAuth();clearTimeout(syncTimer);
+  syncTimer=setTimeout(async function(){
+    if(conflict)return;
+    try{if(await pushCloud())syncMsg='Kaydedildi '+new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'})}
+    catch(e){syncMsg='Buluta kaydedilemedi, internet gelince tekrar denenir.'}
+    render();
+  },2000);
+}
+async function signOut(msg){
+  try{await sb('/auth/v1/logout',{method:'POST'})}catch(e){}
+  AUTH={};saveAuth();syncMsg=typeof msg==='string'?msg:'Çıkış yaptın. Verilerin bu cihazda duruyor.';render();
+}
+function delCloud(){ask('Hesabındaki veri silinsin mi? Bu cihazdaki veri kalır ve çıkış yapılır.',function(){
+  sb('/rest/v1/user_data?user_id=eq.'+AUTH.uid,{method:'DELETE'}).then(function(){signOut('Hesabındaki veri silindi ve çıkış yapıldı.')}).catch(function(e){syncMsg='Silinemedi: '+e.message;render()});
+})}
+function accountCard(){
+  var h='<div class="sec">Hesap</div><div class="dcard">',m=syncMsg?'<div style="font-size:13px;color:var(--mute);margin-top:10px">'+esc(syncMsg)+'</div>':'';
+  if(!AUTH.access)return h+'<div style="font-weight:600">Giriş yapmak isteğe bağlı</div><div style="font-size:14px;color:var(--mute);margin-top:6px">Giriş yaparsan verilerin hesabına kaydedilir; telefonu değiştirsen de kaybolmaz. Giriş yapmadan kullanmaya da devam edebilirsin.</div><button class="pri" style="margin-top:14px" onclick="signInGoogle()">Google ile giriş yap</button>'+m+'</div>';
+  return h+'<div style="font-weight:600">'+esc(AUTH.email||'Giriş yapıldı')+'</div><div style="font-size:13px;color:var(--mute);margin-top:4px">'+esc(syncMsg||'Verilerin hesabınla eşitleniyor.')+'</div><div class="row" style="margin-top:12px"><button class="small" onclick="pullCloud()">Şimdi eşitle</button><button class="small" onclick="signOut()">Çıkış yap</button></div><button class="small" style="width:100%;margin-top:10px;color:var(--danger);border-color:var(--danger)" onclick="delCloud()">Hesabımdaki veriyi sil</button></div>';
+}
+
 /* ---------- Gizlilik ---------- */
 function privV(){
   function sec(t,p){return'<div class="dcard"><div style="font-weight:700">'+t+'</div><div style="font-size:14px;color:var(--mute);margin-top:6px">'+p+'</div></div>'}
   return'<button class="small" onclick="view=S.onboarded?\'settings\':\'courses\';render()">‹ Geri</button><h1 style="margin:10px 0 4px">Gizlilik ve veri</h1><div class="sub" style="margin:0 0 14px">Kısa ve sade anlatım. Son güncelleme: 6 Aralık 2026.</div>'+
   sec('Kimle iletişime geçebilirsin?','Planlayıcı’yı geliştiren kişi. Soru, istek ve veri talepleri için: <b>planlayici1@gmail.com</b>')+
   sec('Hangi verileri giriyorsun?','Ders adı ve saatleri, sınav, ödev ve kişisel hedefler, konu listeleri, oluşan görevler ve ayarların.')+
-  sec('Veriler nerede duruyor?','Yalnızca bu cihazdaki tarayıcının depolamasında. Şu an hesap yok ve girdiklerin bir sunucuya gönderilmiyor.')+
+  sec('Veriler nerede duruyor?','Giriş yapmazsan yalnızca bu cihazdaki tarayıcının depolamasında tutulur ve hiçbir sunucuya gönderilmez. Google ile giriş yaparsan verilerin (dersler, hedefler, görevler, ayarlar) ve e-posta adresin, hesabına bağlı olarak Supabase’te (veritabanı servisi) saklanır.')+
   sec('Üçüncü taraflar','Reklam, analiz ya da izleme aracı kullanılmıyor. Uygulama yazı tipleri için Google Fonts’u yüklüyor, bu istek IP adresini Google’a iletebilir. Uygulama GitHub Pages’te barındırılıyor, GitHub ziyaretlerle ilgili standart sunucu kayıtları tutabilir.')+
+  sec('Google ile giriş','İsteğe bağlı. Giriş yaparsan Google’dan yalnızca e-posta adresin ve hesap kimliğin alınır, Google parolanı bu uygulamaya vermez. Hesabındaki veriyi Ayarlar’dan silebilirsin; hesabın tamamen silinmesi için planlayici1@gmail.com adresine yazabilirsin.')+
   sec('Verilerini silmek','Ayarlar → Tüm verileri sil ile ya da tarayıcı verilerini temizleyerek hepsini silebilirsin. Verilerin sende olduğu için silince geri dönmez.')+
-  sec('Gelecekte ne değişebilir?','Hesap sistemi ya da yapay zekâ gibi veriyi cihazından çıkaracak bir özellik eklenirse bu metin önce güncellenir ve senden açıkça onay istenir.')+
+  sec('Gelecekte ne değişebilir?','Yapay zekâ gibi veriyi yeni bir servise gönderecek bir özellik eklenirse bu metin önce güncellenir ve senden açıkça onay istenir.')+
   '<div style="font-size:13px;color:var(--mute);margin-top:8px">Bu metin bilgilendirme amaçlıdır, hukuki danışmanlık değildir.</div>';
 }
 
@@ -595,12 +693,12 @@ function importData(){
     ask('Mevcut verilerin bu yedekle değiştirilsin mi?',function(){S.settings=o.settings;S.courses=o.courses;S.goals=o.goals||[];S.tasks=o.tasks||[];S.onboarded=true;dataTxt='';dataMsg='';save();toast('Veriler yüklendi')},'Değiştir');
   }catch(e){dataTxt=txt;dataMsg='Bu metin geçerli bir yedek gibi görünmüyor. Dışa aktardığın metnin tamamını yapıştır.';render()}
 }
-function wipe(){ask('Tüm verilerin silinsin mi? Geri dönüşü yok.',function(){try{localStorage.removeItem(KEY)}catch(e){}S={onboarded:false,settings:{start:'',end:'',hours:2,days:[0,1,2,3,4]},courses:[],goals:[],tasks:[]};mem=S;step=0;view='courses';undoT=null;dataTxt='';dataMsg='';render()})}
+function wipe(){ask('Tüm verilerin bu cihazdan silinsin mi? Geri dönüşü yok.'+(AUTH.access?' Hesabındaki veri ayrıca silinmez.':''),function(){try{localStorage.removeItem(KEY)}catch(e){}S={onboarded:false,settings:{start:'',end:'',hours:2,days:[0,1,2,3,4]},courses:[],goals:[],tasks:[]};mem=S;step=0;view='courses';undoT=null;dataTxt='';dataMsg='';render()})}
 function settingsV(){return settingsV2()}
 function chH(d){var v=Math.min(12,Math.max(.5,(+S.settings.hours||2)+d));S.settings.hours=v;save();render()}
 function settingsV2(){
   var s=S.settings,hv=String(+s.hours||2).replace('.',',');
-  var h='<h1 style="margin:0">Ayarlar</h1><div class="sub" style="margin:2px 0 0">Tercihlerin bu cihazda saklanır.</div>';
+  var h='<h1 style="margin:0">Ayarlar</h1><div class="sub" style="margin:2px 0 0">Tercihlerin bu cihazda saklanır.</div>'+accountCard();
   h+='<div class="sec">Çalışma tercihleri</div><div class="dcard"><label style="margin-top:0">Günlük ortalama çalışma süresi</label><div class="step"><button aria-label="Azalt" onclick="chH(-.5)">−</button><b>'+hv+' saat</b><button aria-label="Artır" onclick="chH(.5)">+</button></div>'+
   '<label>Müsait günler</label><div class="chips">'+DAYS.map(function(d,i){return'<button class="chip" aria-pressed="'+(s.days.indexOf(i)>-1)+'" onclick="tgDay('+i+')">'+SHORT[i]+'</button>'}).join('')+'</div>'+(s.days.length?'':'<div style="color:var(--danger);font-size:13px;margin-top:6px">Hiç gün seçmezsen plan tüm günleri kullanır.</div>')+
   '<label>Dinlenme günü hakkı (ayda)</label><div class="step"><button aria-label="Azalt" onclick="chR(-1)">−</button><b>'+(s.rest==null?2:s.rest)+' gün</b><button aria-label="Artır" onclick="chR(1)">+</button></div><div style="font-size:13px;color:var(--mute);margin-top:6px">Planı kaçırdığın bu kadar gün serini bozmaz.</div>'+
@@ -610,7 +708,7 @@ function settingsV2(){
   h+='<div class="sec">Verilerim</div><div class="dcard"><div style="font-size:14px;color:var(--mute)">Verilerin yalnızca bu cihazda, bu tarayıcıda saklanıyor. Cihaz ya da tarayıcı değiştirmeden önce dışa aktar.</div><div class="row" style="margin-top:12px"><button class="small" onclick="exportData()">Dışa aktar</button><button class="small" onclick="importData()">İçe aktar</button></div>'+
   '<label for="dt">Yedek metni</label><textarea id="dt" rows="4" style="font-size:13px" placeholder="İçe aktarmak için yedek metnini buraya yapıştır" oninput="dataTxt=this.value">'+esc(dataTxt)+'</textarea>'+(dataMsg?'<div style="font-size:13px;color:var(--mute);margin-top:8px">'+esc(dataMsg)+'</div>':'')+(dataTxt?'<button class="small" style="margin-top:8px" onclick="copyData()">Kopyala</button>':'')+
   '<button class="small" style="width:100%;margin-top:16px;color:var(--danger);border-color:var(--danger)" onclick="wipe()">Tüm verileri sil</button></div>';
-  h+='<div class="sec">Hakkında</div><div class="dcard"><div style="font-weight:600">Planlayıcı · Sürüm 0.1 (prototip)</div><div style="font-size:14px;color:var(--mute);margin-top:6px">Şu an verilerin cihazından hiçbir yere gönderilmiyor. Yapay zekâ eklendiğinde hedeflerin ve konu listelerin plan oluşturulurken yapay zekâ servisine gönderilecek; bunu burada açıkça yazacağız.</div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px"><input type="checkbox" '+(s.dev?'checked ':'')+'onchange="setS(\'dev\',this.checked)"> Test düğmesini göster (Bugün ekranı)</label><button class="small" style="width:100%;margin-top:14px" onclick="loadSample()">Örnek veri yükle</button><div class="row" style="margin-top:12px"><button class="small" onclick="view=\'privacy\';render()">Gizlilik ve veri</button><a class="small" href="mailto:planlayici1@gmail.com?subject=Planlay%C4%B1c%C4%B1%20geri%20bildirim">Geri bildirim gönder</a></div><div style="font-size:13px;color:var(--mute);margin-top:10px">İletişim: planlayici1@gmail.com</div></div>';
+  h+='<div class="sec">Hakkında</div><div class="dcard"><div style="font-weight:600">Planlayıcı · Sürüm 0.1 (prototip)</div><div style="font-size:14px;color:var(--mute);margin-top:6px">Giriş yapmazsan verilerin cihazından hiçbir yere gönderilmiyor; giriş yaparsan hesabına kaydedilir. Yapay zekâ eklendiğinde hedeflerin ve konu listelerin plan oluşturulurken yapay zekâ servisine gönderilecek; bunu burada açıkça yazacağız.</div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px"><input type="checkbox" '+(s.dev?'checked ':'')+'onchange="setS(\'dev\',this.checked)"> Test düğmesini göster (Bugün ekranı)</label><button class="small" style="width:100%;margin-top:14px" onclick="loadSample()">Örnek veri yükle</button><div class="row" style="margin-top:12px"><button class="small" onclick="view=\'privacy\';render()">Gizlilik ve veri</button><a class="small" href="mailto:planlayici1@gmail.com?subject=Planlay%C4%B1c%C4%B1%20geri%20bildirim">Geri bildirim gönder</a></div><div style="font-size:13px;color:var(--mute);margin-top:10px">İletişim: planlayici1@gmail.com</div></div>';
   return h;
 }
 function settingsVOld(){
@@ -790,6 +888,7 @@ function saveGoal(){
   toast(g.kind==='exam'?(c?c.name:'')+' '+g.sub+', '+fmt(g.date)+', '+g.topics.length+' konu, '+leftTxt(g.date):'Hedef kaydedildi');
 }
 if(S.goals.length&&S.tasks.length&&S.planV!==2)plan();
+if(new URLSearchParams(location.search).get('code'))authReturn();else if(AUTH.access)pullCloud();
 render();
 </script>
 <script>if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}</script>
