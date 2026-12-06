@@ -4,7 +4,7 @@ Planlayıcı
 
 Bağımsız bir öğrenci projesidir, üniversitenin resmî uygulaması değildir.
 
-Uygulamayı aç: https://KULLANICI-ADIN.github.io/planlayici/
+Uygulamayı aç: https://Halilarc-63.github.io/planlayici/
 
 Ne yapar?
 Ders, sınav, ödev ve kişisel hedeflerini girersin. Sınav tarihinden geriye doğru gün gün çalışma planı çıkarır.
