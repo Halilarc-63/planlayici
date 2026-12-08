@@ -71,6 +71,7 @@ nav button:disabled{opacity:.45;cursor:default}
 .step{display:flex;align-items:center;gap:14px}.step b{min-width:84px;text-align:center;font-size:20px}.step button{width:44px;height:44px;border-radius:12px;background:var(--bg);color:var(--ink);font-size:22px;padding:0;border:1px solid var(--line)}
 .fab{position:fixed;right:18px;bottom:calc(76px + env(safe-area-inset-bottom,0px));width:56px;height:56px;border-radius:50%;background:var(--acc);color:var(--acc-ink);font-size:30px;line-height:1;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.28);z-index:6}
 a.small{display:block;text-align:center;text-decoration:none;font:inherit;font-size:14px;font-weight:600}
+.upd{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:12px;right:12px;max-width:456px;margin:0 auto;z-index:30;background:var(--acc);color:var(--acc-ink);border-radius:14px;padding:10px 12px 10px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.3)}.upd button{padding:8px 14px;border-radius:10px;font-size:14px;background:rgba(0,0,0,.18);color:inherit}.upd .go{background:var(--acc-ink);color:var(--acc)}
 .prog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:10px 0 16px}.prog i{display:block;height:100%;background:var(--acc);transition:width .3s}
 .banner{background:var(--card);border:1.5px solid var(--acc);border-radius:14px;padding:12px 14px;margin-bottom:14px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:15px}
 .note{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:14px;font-size:14px;color:var(--mute);border:1px solid var(--line)}
@@ -107,6 +108,7 @@ function render(){
   if(S.onboarded&&editing===null&&gedit===null&&!rp&&!tfm)h+=navbar()+((view==="today"||view==="week")?'<button class="fab" aria-label="Görev ekle" onclick="newTask()">+</button>':'');
   if(conflict){var cd=conflict.cloud.data||{},ld=docNow();h+='<div class="modal" role="alertdialog" aria-modal="true"><div class="box"><h2>Hangi veri kalsın?</h2><div style="font-size:14px;color:var(--mute);margin-top:8px">Bu cihazdaki veri: '+(ld.courses||[]).length+' ders, '+(ld.goals||[]).length+' hedef.<br>Hesabındaki veri: '+(cd.courses||[]).length+' ders, '+(cd.goals||[]).length+' hedef ('+new Date(conflict.cloud.updated_at).toLocaleString('tr-TR')+').</div><div class="row" style="margin-top:16px"><button class="no" onclick="resolveConflict(false)">Bu cihazdakini kullan</button><button class="del" style="background:var(--acc);color:var(--acc-ink)" onclick="resolveConflict(true)">Hesaptakini getir</button></div></div></div>'}
   if(pend)h+='<div class="modal" role="alertdialog" aria-modal="true"><div class="box"><h2>'+esc(pend.m)+'</h2><div class="row"><button class="no" onclick="pend=null;render()">Vazgeç</button><button class="del" onclick="var f=pend.f;pend=null;f()">'+(pend.l||'Sil')+'</button></div></div></div>';
+  if(window.updateReady)h+='<div class="upd" role="status"><span>Yeni sürüm hazır</span><span style="display:flex;gap:8px"><button onclick="window.updateReady=false;render()">Sonra</button><button class="go" onclick="location.reload()">Yenile</button></span></div>';
   if(toastMsg)h+='<div class="toast" role="status">'+esc(toastMsg)+'</div>';
   app.innerHTML=h;applyTheme();if(gedit!==null)updG();
 }
@@ -739,6 +741,15 @@ function accountCard(){
   return h+'<div style="font-weight:600">'+esc(AUTH.email||'Giriş yapıldı')+'</div><div style="font-size:13px;color:var(--mute);margin-top:4px">'+esc(syncMsg||'Verilerin hesabınla eşitleniyor.')+'</div><div class="row" style="margin-top:12px"><button class="small" onclick="pullCloud()">Şimdi eşitle</button><button class="small" onclick="signOut()">Çıkış yap</button></div><button class="small" style="width:100%;margin-top:10px;color:var(--danger);border-color:var(--danger)" onclick="delCloud()">Hesabımdaki veriyi sil</button></div>';
 }
 
+var APP_BUILD=8;
+function checkUpdate(){
+  if(!('serviceWorker' in navigator)){toast('Bu ortamda güncelleme kontrolü yok');return}
+  navigator.serviceWorker.getRegistration().then(function(r){
+    if(!r){toast('Güncelleme kontrolü yalnızca yüklü uygulamada çalışır');return}
+    return r.update().then(function(){toast('Kontrol edildi. Yeni sürüm varsa üstte bir şerit çıkar.')});
+  }).catch(function(){toast('Güncelleme kontrol edilemedi')});
+}
+
 /* ---------- Gizlilik ---------- */
 function privV(){
   function sec(t,p){return'<div class="dcard"><div style="font-weight:700">'+t+'</div><div style="font-size:14px;color:var(--mute);margin-top:6px">'+p+'</div></div>'}
@@ -782,7 +793,7 @@ function settingsV2(){
   h+='<div class="sec">Verilerim</div><div class="dcard"><div style="font-size:14px;color:var(--mute)">Verilerin yalnızca bu cihazda, bu tarayıcıda saklanıyor. Cihaz ya da tarayıcı değiştirmeden önce dışa aktar.</div><div class="row" style="margin-top:12px"><button class="small" onclick="exportData()">Dışa aktar</button><button class="small" onclick="importData()">İçe aktar</button></div>'+
   '<label for="dt">Yedek metni</label><textarea id="dt" rows="4" style="font-size:13px" placeholder="İçe aktarmak için yedek metnini buraya yapıştır" oninput="dataTxt=this.value">'+esc(dataTxt)+'</textarea>'+(dataMsg?'<div style="font-size:13px;color:var(--mute);margin-top:8px">'+esc(dataMsg)+'</div>':'')+(dataTxt?'<button class="small" style="margin-top:8px" onclick="copyData()">Kopyala</button>':'')+
   '<button class="small" style="width:100%;margin-top:16px;color:var(--danger);border-color:var(--danger)" onclick="wipe()">Tüm verileri sil</button></div>';
-  h+='<div class="sec">Hakkında</div><div class="dcard"><div style="font-weight:600">Planlayıcı · Sürüm 0.1 (prototip)</div><div style="font-size:14px;color:var(--mute);margin-top:6px">Giriş yapmazsan verilerin cihazından hiçbir yere gönderilmiyor; giriş yaparsan hesabına kaydedilir. Yapay zekâ eklendiğinde hedeflerin ve konu listelerin plan oluşturulurken yapay zekâ servisine gönderilecek; bunu burada açıkça yazacağız.</div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px"><input type="checkbox" '+(s.dev?'checked ':'')+'onchange="setS(\'dev\',this.checked)"> Test düğmesini göster (Bugün ekranı)</label><button class="small" style="width:100%;margin-top:14px" onclick="loadSample()">Örnek veri yükle</button><div class="row" style="margin-top:12px"><button class="small" onclick="view=\'privacy\';render()">Gizlilik ve veri</button><a class="small" href="mailto:planlayici1@gmail.com?subject=Planlay%C4%B1c%C4%B1%20geri%20bildirim">Geri bildirim gönder</a></div><div style="font-size:13px;color:var(--mute);margin-top:10px">İletişim: planlayici1@gmail.com</div></div>';
+  h+='<div class="sec">Hakkında</div><div class="dcard"><div style="font-weight:600">Planlayıcı · Sürüm 0.1 (prototip) · yapı '+APP_BUILD+'</div><button class="small" style="margin-top:10px" onclick="checkUpdate()">Güncellemeyi kontrol et</button><div style="font-size:14px;color:var(--mute);margin-top:6px">Giriş yapmazsan verilerin cihazından hiçbir yere gönderilmiyor; giriş yaparsan hesabına kaydedilir. Yapay zekâ eklendiğinde hedeflerin ve konu listelerin plan oluşturulurken yapay zekâ servisine gönderilecek; bunu burada açıkça yazacağız.</div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:14px"><input type="checkbox" '+(s.dev?'checked ':'')+'onchange="setS(\'dev\',this.checked)"> Test düğmesini göster (Bugün ekranı)</label><button class="small" style="width:100%;margin-top:14px" onclick="loadSample()">Örnek veri yükle</button><div class="row" style="margin-top:12px"><button class="small" onclick="view=\'privacy\';render()">Gizlilik ve veri</button><a class="small" href="mailto:planlayici1@gmail.com?subject=Planlay%C4%B1c%C4%B1%20geri%20bildirim">Geri bildirim gönder</a></div><div style="font-size:13px;color:var(--mute);margin-top:10px">İletişim: planlayici1@gmail.com</div></div>';
   return h;
 }
 function settingsVOld(){
@@ -965,6 +976,20 @@ if(S.goals.length&&S.tasks.length&&S.planV!==3)plan();
 if(new URLSearchParams(location.search).get('code'))authReturn();else if(AUTH.access)pullCloud();
 render();
 </script>
-<script>if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}</script>
+<script>
+if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){
+  var swHad=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',function(){
+    if(swHad){window.updateReady=true;if(window.render)render()}
+  });
+  window.addEventListener('load',function(){
+    navigator.serviceWorker.register('sw.js').then(function(reg){
+      function chk(){reg.update().catch(function(){})}
+      document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')chk()});
+      setInterval(chk,30*60*1000);
+    }).catch(function(){});
+  });
+}
+</script>
 </body>
 </html>
