@@ -128,6 +128,10 @@ button:active:not(:disabled){transform:scale(.96)}
 .toast{animation:toastIn .24s ease}.upd{animation:slideDown .3s ease}
 .sbar{animation:fadeIn .2s ease}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+body{background:var(--bg);background-attachment:scroll}
+body:before{content:"";position:fixed;left:0;top:0;right:0;bottom:0;z-index:-1;pointer-events:none;background:radial-gradient(900px 520px at 85% -8%,rgba(108,125,255,.20),transparent 62%),radial-gradient(700px 520px at -10% 35%,rgba(155,107,255,.10),transparent 60%)}
+.lite body:before{display:none}
+.lite *,.lite *:before,.lite *:after{animation:none!important;transition:none!important;box-shadow:none!important;text-shadow:none!important}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#070c20">
@@ -311,12 +315,12 @@ function place2(items,days,out,used,cap,warn){
   items.forEach(function(it){
     var best=days[0],bs=1e12;
     days.forEach(function(d,k){
-      var u=used[d]||0,same=out.filter(function(t){return t.date===d&&t.goalId===it.goalId}).length,sc=u+same*cap*0.8+k*0.01;
+      var u=used[d]||0,same=GD[it.goalId+'|'+d]||0,sc=u+same*cap*0.8+k*0.01;
       if(u+it.min>cap)sc+=100000;
       if(sc<bs){bs=sc;best=d}
     });
     if(bs>=100000&&(used[best]||0)+it.min>cap*1.2)warn.over=true;
-    used[best]=(used[best]||0)+it.min;it.date=best;out.push(it);
+    used[best]=(used[best]||0)+it.min;it.date=best;out.push(it);GD[it.goalId+'|'+best]=(GD[it.goalId+'|'+best]||0)+1;
   });
 }
 function place(items,days,out,used,cap,warn){return place2(items,days,out,used,cap,warn);
@@ -331,6 +335,7 @@ function place(items,days,out,used,cap,warn){return place2(items,days,out,used,c
 }
 function plan(){return plan2()}
 function plan2(){
+  GD={};
   var td=iso(new Date()),done={},out=[],used={},warn={over:false,skip:0},cap=Math.max(30,(+S.settings.hours||2)*60);
   S.tasks.forEach(function(t){if(t.done)done[t.id]=1});
   S.tasks.forEach(function(t){if(t.manual&&t.date>=td)used[t.date]=(used[t.date]||0)+t.min});
@@ -809,7 +814,7 @@ function accountCard(){
   return h+'<div style="font-weight:600">'+esc(AUTH.email||'Giriş yapıldı')+'</div><div style="font-size:13px;color:var(--mute);margin-top:4px">'+esc(syncMsg||'Verilerin hesabınla eşitleniyor.')+'</div><div class="row" style="margin-top:12px"><button class="small" onclick="pullCloud()">Şimdi eşitle</button><button class="small" onclick="signOut()">Çıkış yap</button></div><button class="small" style="width:100%;margin-top:10px;color:var(--danger);border-color:var(--danger)" onclick="delCloud()">Hesabımdaki veriyi sil</button></div>';
 }
 
-var APP_BUILD=10;
+var APP_BUILD=11;
 function checkUpdate(){
   if(!('serviceWorker' in navigator)){toast('Bu ortamda güncelleme kontrolü yok');return}
   navigator.serviceWorker.getRegistration().then(function(r){
@@ -819,6 +824,30 @@ function checkUpdate(){
 }
 
 /* ---------- Sayfa geçişleri ---------- */
+var GD={};
+var PM=(function(){try{return JSON.parse(localStorage.getItem('pl-motion'))||{n:0,lite:false}}catch(e){return{n:0,lite:false}}})(),probing=false;
+function reducedMotion(){try{return !!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)}catch(e){return false}}
+function autoLite(){return !!(PM.lite||reducedMotion()||(navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.connection&&navigator.connection.saveData))}
+function isLite(){var m=S.settings.motion||'auto';return m==='off'||(m==='auto'&&autoLite())}
+function applyMotion(){document.documentElement.classList.toggle('lite',isLite())}
+function motionNote(){var m=S.settings.motion||'auto';return'<div style="font-size:13px;color:var(--mute);margin-top:6px">'+(m==='auto'?(autoLite()?'Bu cihazda performans için sadeleştirildi.':'Cihaz yavaşlarsa kendiliğinden sadeleşir.'):m==='off'?'Animasyonlar ve gölgeler kapalı, uygulama daha hafif çalışır.':'Animasyonlar her zaman açık.')+'</div>'}
+function probe(){
+  if(probing||PM.n>=3||PM.lite||document.hidden||(S.settings.motion&&S.settings.motion!=='auto')||!window.requestAnimationFrame)return;
+  probing=true;var t0=performance.now(),last=t0,d=[],hid=false;
+  function f(t){
+    if(document.hidden)hid=true;
+    d.push(t-last);last=t;
+    if(t-t0<700&&d.length<60)requestAnimationFrame(f);
+    else{
+      probing=false;if(hid||d.some(function(x){return x>600}))return;
+      var long=d.filter(function(x){return x>48}).length,mx=Math.max.apply(null,d);
+      PM.n++;if(long>=3||mx>220)PM.lite=true;
+      try{localStorage.setItem('pl-motion',JSON.stringify(PM))}catch(e){}
+      if(PM.lite)applyMotion();
+    }
+  }
+  requestAnimationFrame(f);
+}
 var lastView=null,lastKey='',TABORDER=['today','week','goals','courses','settings'];
 function animatePage(){
   var el=document.getElementById('pg');if(!el||!el.animate)return;
@@ -826,7 +855,8 @@ function animatePage(){
   if(key===lastKey)return;
   var a=TABORDER.indexOf(lastView),b=TABORDER.indexOf(view),sub=!!(editing||gedit||rp||tfm||view==='privacy'),first=lastKey==='';
   lastKey=key;lastView=view;
-  if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  if(reducedMotion())return;
+  if(isLite()){if(!first)el.animate([{opacity:0},{opacity:1}],{duration:110});return}
   var dx=0,dy=12;
   if(!sub&&!first&&a>-1&&b>-1&&a!==b){dx=b>a?26:-26;dy=0}
   el.animate([{opacity:0},{opacity:1}],{duration:200,easing:'ease-out'});
@@ -834,7 +864,7 @@ function animatePage(){
   kids.forEach(function(c,i){
     c.animate([{opacity:0,transform:'translate('+dx+'px,'+dy+'px)'},{opacity:1,transform:'none'}],{duration:320,delay:Math.min(i,12)*32,easing:'cubic-bezier(.2,.8,.2,1)',fill:'backwards'});
   });
-  var ic0=document.querySelector('nav button[aria-current=page] svg');
+  probe();var ic0=document.querySelector('nav button[aria-current=page] svg');
   if(ic0&&!first)ic0.animate([{transform:'translateY(5px) scale(.8)'},{transform:'translateY(-3px) scale(1.1)',offset:.6},{transform:'none'}],{duration:340,easing:'ease-out'});
 }
 
@@ -855,8 +885,8 @@ function privV(){
 /* ---------- Ayarlar ---------- */
 var dataTxt='',dataMsg='';
 function wso(d){return S.settings.ws==='sun'?d.getDay():(d.getDay()+6)%7}
-function applyTheme(){var t=S.settings.theme;if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);else document.documentElement.removeAttribute('data-theme')}
-function setS(k,v){S.settings[k]=v;save();render()}
+function applyTheme(){applyMotion();var t=S.settings.theme;if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);else document.documentElement.removeAttribute('data-theme')}
+function setS(k,v){S.settings[k]=v;if(k==='motion'&&v!=='off'){PM.lite=false;PM.n=0;try{localStorage.setItem('pl-motion',JSON.stringify(PM))}catch(e){}}save();render()}
 function chipRow(k,def,list){return'<div class="chips">'+list.map(function(x){return'<button class="chip" aria-pressed="'+((S.settings[k]||def)===x[0])+'" onclick="setS(\''+k+'\',\''+x[0]+'\')">'+x[1]+'</button>'}).join('')+'</div>'}
 function exportData(){dataTxt=JSON.stringify({v:1,settings:S.settings,courses:S.courses,goals:S.goals,tasks:S.tasks});dataMsg='Metni kopyala ve güvenli bir yere kaydet (not uygulaması, kendine e-posta).';render()}
 function copyData(){var el=document.getElementById('dt');el.select();try{navigator.clipboard.writeText(el.value).then(function(){toast('Kopyalandı')},function(){toast('Kopyalanamadı, metni elle kopyala')})}catch(e){toast('Kopyalanamadı, metni elle kopyala')}}
@@ -877,7 +907,7 @@ function settingsV2(){
   '<label>Dinlenme günü hakkı (ayda)</label><div class="step"><button aria-label="Azalt" onclick="chR(-1)">−</button><b>'+(s.rest==null?2:s.rest)+' gün</b><button aria-label="Artır" onclick="chR(1)">+</button></div><div style="font-size:13px;color:var(--mute);margin-top:6px">Planı kaçırdığın bu kadar gün serini bozmaz.</div>'+
   '<label>Dönem</label><div class="row"><input id="ss" type="date" aria-label="Başlangıç" value="'+s.start+'" oninput="updD(\'start\',this.value)" onchange="updD(\'start\',this.value)"><input id="se" type="date" aria-label="Bitiş" value="'+s.end+'" oninput="updD(\'end\',this.value)" onchange="updD(\'end\',this.value)"></div><div id="tsum" style="font-size:13px;color:var(--mute);margin-top:8px">'+esc(termSum(s))+'</div>'+
   (S.goals.length?'<div style="font-size:13px;color:var(--mute);margin-top:14px">Değişiklikler mevcut plana “Planı güncelle” ile uygulanır.</div><div class="row" style="margin-top:8px"><button class="small" onclick="makePlan()">Planı güncelle</button><button class="small" onclick="startRp()">Yeniden planla</button></div>':'')+'</div>';
-  h+='<div class="sec">Görünüm</div><div class="dcard"><label style="margin-top:0">Tema</label>'+chipRow('theme','system',[['system','Sistem'],['light','Açık'],['dark','Koyu']]).replace('class="chips"','class="chips seg"')+'<label>Hafta başlangıcı</label>'+chipRow('ws','mon',[['mon','Pazartesi'],['sun','Pazar']]).replace('class="chips"','class="chips seg"')+'</div>';
+  h+='<div class="sec">Görünüm</div><div class="dcard"><label style="margin-top:0">Tema</label>'+chipRow('theme','system',[['system','Sistem'],['light','Açık'],['dark','Koyu']]).replace('class="chips"','class="chips seg"')+'<label>Hafta başlangıcı</label>'+chipRow('ws','mon',[['mon','Pazartesi'],['sun','Pazar']]).replace('class="chips"','class="chips seg"')+'<label>Animasyonlar</label>'+chipRow('motion','auto',[['auto','Otomatik'],['on','Açık'],['off','Kapalı']]).replace('class="chips"','class="chips seg"')+motionNote()+'</div>';
   h+='<div class="sec">Verilerim</div><div class="dcard"><div style="font-size:14px;color:var(--mute)">Verilerin yalnızca bu cihazda, bu tarayıcıda saklanıyor. Cihaz ya da tarayıcı değiştirmeden önce dışa aktar.</div><div class="row" style="margin-top:12px"><button class="small" onclick="exportData()">Dışa aktar</button><button class="small" onclick="importData()">İçe aktar</button></div>'+
   '<label for="dt">Yedek metni</label><textarea id="dt" rows="4" style="font-size:13px" placeholder="İçe aktarmak için yedek metnini buraya yapıştır" oninput="dataTxt=this.value">'+esc(dataTxt)+'</textarea>'+(dataMsg?'<div style="font-size:13px;color:var(--mute);margin-top:8px">'+esc(dataMsg)+'</div>':'')+(dataTxt?'<button class="small" style="margin-top:8px" onclick="copyData()">Kopyala</button>':'')+
   '<button class="small" style="width:100%;margin-top:16px;color:var(--danger);border-color:var(--danger)" onclick="wipe()">Tüm verileri sil</button></div>';
